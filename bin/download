@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+fail() { printf 'asdf-spawn-agent: %s\n' "$*" >&2; exit 1; }
+
+[[ ${ASDF_INSTALL_TYPE:-} == version ]] || fail 'Only release version installs are supported.'
+version=${ASDF_INSTALL_VERSION:?ASDF_INSTALL_VERSION is required}
+[[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail "Invalid release version: $version"
+download_path=${ASDF_DOWNLOAD_PATH:?ASDF_DOWNLOAD_PATH is required}
+repository=https://github.com/zerosetup/spawn-agent.git
+
+# Prefer the unprefixed tag if upstream has published both spellings.
+tags=$(git ls-remote --tags --refs "$repository" "refs/tags/$version" "refs/tags/v$version")
+tag=$(printf '%s\n' "$tags" | awk -v version="$version" '
+  $2 == "refs/tags/" version { plain = version }
+  $2 == "refs/tags/v" version { prefixed = "v" version }
+  END { if (plain != "") print plain; else print prefixed }')
+[[ -n $tag ]] || fail "No upstream release tag found for $version."
+
+mkdir -p "$download_path"
+[[ ! -e $download_path/source ]] || fail "Download source already exists: $download_path/source"
+temporary=$(mktemp -d "$download_path/.source.XXXXXX")
+trap 'rm -rf -- "$temporary"' EXIT
+git clone --quiet --depth 1 --single-branch --branch "$tag" "$repository" "$temporary"
+mv "$temporary" "$download_path/source"

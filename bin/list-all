@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+git ls-remote --tags --refs https://github.com/zerosetup/spawn-agent.git |
+  awk '{ sub(/^refs\/tags\//, "", $2); sub(/^v/, "", $2);
+         if ($2 ~ /^[0-9]+\.[0-9]+\.[0-9]+$/) print $2 }' |
+  LC_ALL=C sort -t . -k1,1n -k2,2n -k3,3n -u |
+  paste -sd ' ' -
