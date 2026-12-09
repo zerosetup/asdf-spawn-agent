@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+fail() { printf 'asdf-spawn-agent: %s\n' "$*" >&2; exit 1; }
+
+[[ ${ASDF_INSTALL_TYPE:-} == version ]] || fail 'Only release version installs are supported.'
+version=${ASDF_INSTALL_VERSION:?ASDF_INSTALL_VERSION is required}
+[[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail "Invalid release version: $version"
+install_path=${ASDF_INSTALL_PATH:?ASDF_INSTALL_PATH is required}
+source_path=${ASDF_DOWNLOAD_PATH:?ASDF_DOWNLOAD_PATH is required}/source
+[[ -f $source_path/pyproject.toml ]] || fail 'Downloaded source is missing; run the download hook first.'
+
+python=${ASDF_SPAWN_AGENT_PYTHON:-python3}
+command -v "$python" >/dev/null 2>&1 || fail "Python executable not found: $python"
+"$python" -c 'import sys; sys.exit(0 if sys.version_info >= (3, 10) else "spawn-agent requires Python 3.10 or newer")'
+
+mkdir -p "$install_path/bin"
+"$python" -m venv "$install_path/.venv"
+"$install_path/.venv/bin/python" -m pip install --disable-pip-version-check "$source_path"
+[[ -x $install_path/.venv/bin/spawn-agent ]] || fail 'Installation did not produce the spawn-agent command.'
+
+# A relative wrapper keeps Python and pip out of asdf's default bin directory.
+cat > "$install_path/bin/spawn-agent" <<'WRAPPER'
+#!/usr/bin/env bash
+set -euo pipefail
+bin_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
+exec "$bin_dir/../.venv/bin/python" -c 'from spawn_agent.cli import main; main()' "$@"
+WRAPPER
+chmod +x "$install_path/bin/spawn-agent"
